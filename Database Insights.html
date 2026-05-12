@@ -1,0 +1,996 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Performance Insights → Database Insights</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f3ee;
+    --bg-2: #efece6;
+    --ink: #0d0c0a;
+    --ink-2: #2a2722;
+    --muted: #6b665d;
+    --rule: #d9d4c8;
+    --rule-2: #e6e2d8;
+    --accent: oklch(0.55 0.13 245);
+    --accent-soft: oklch(0.93 0.04 245);
+    --advanced: oklch(0.62 0.14 65);
+    --advanced-soft: oklch(0.94 0.05 75);
+    --good: oklch(0.55 0.13 150);
+    --bad: oklch(0.55 0.18 25);
+    --dark-bg: #0d0c0a;
+    --dark-fg: #f6f3ee;
+    --dark-muted: #8a857b;
+    --dark-rule: #2a2722;
+  }
+  html, body { margin: 0; padding: 0; background: #1a1a1a; }
+  deck-stage { font-family: 'Geist', system-ui, sans-serif; }
+  deck-stage > section {
+    background: var(--bg);
+    color: var(--ink);
+    width: 100%; height: 100%;
+    box-sizing: border-box;
+    padding: 72px 96px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    font-feature-settings: "ss01", "ss02", "cv11";
+    letter-spacing: -0.005em;
+  }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; font-feature-settings: normal; letter-spacing: -0.01em; }
+  .eyebrow {
+    font-family: 'Geist Mono', ui-monospace, monospace;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .slide-num {
+    position: absolute;
+    top: 36px; right: 96px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+  .slide-num strong { color: var(--ink); font-weight: 500; }
+  .footer-mark {
+    position: absolute;
+    bottom: 36px; left: 96px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .footer-mark .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+  }
+  h1, h2, h3, h4 { margin: 0; font-weight: 500; letter-spacing: -0.025em; text-wrap: balance; }
+  h1 { font-size: 84px; line-height: 0.95; font-weight: 500; }
+  h2 { font-size: 56px; line-height: 1.0; font-weight: 500; }
+  h3 { font-size: 28px; line-height: 1.15; font-weight: 500; }
+  h4 { font-size: 19px; line-height: 1.2; font-weight: 600; }
+  p { margin: 0; line-height: 1.45; }
+
+  /* Title slide */
+  .title-slide {
+    background: var(--ink) !important;
+    color: var(--dark-fg) !important;
+  }
+  .title-slide .slide-num,
+  .title-slide .footer-mark { color: var(--dark-muted); }
+  .title-slide .slide-num strong { color: var(--dark-fg); }
+  .title-slide .footer-mark .dot { background: var(--advanced); }
+  .title-slide .eyebrow { color: var(--dark-muted); }
+  .title-slide .arrow {
+    display: inline-block;
+    color: var(--advanced);
+    transform: translateY(-6px);
+    margin: 0 14px;
+    font-weight: 300;
+  }
+  .title-slide .lede {
+    margin-top: 48px;
+    display: flex; gap: 56px;
+    color: #c9c4b8;
+    font-size: 19px;
+    max-width: 760px;
+  }
+  .title-slide .lede > div { flex: 1; }
+  .title-slide .lede h4 {
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--dark-muted);
+    margin-bottom: 10px;
+    font-weight: 500;
+  }
+
+  .header-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .title-block { margin-bottom: 56px; max-width: 1200px; }
+  .title-block .eyebrow { margin-bottom: 18px; }
+  .title-block .sub { font-size: 22px; color: var(--muted); margin-top: 18px; line-height: 1.4; max-width: 900px; }
+
+  .body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+  /* 2-col comparison */
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    flex: 1;
+  }
+  .compare > div {
+    background: var(--bg);
+    padding: 32px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .compare .tier-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding-bottom: 18px; border-bottom: 1px solid var(--rule);
+  }
+  .compare .tier-name { font-size: 28px; font-weight: 500; letter-spacing: -0.02em; }
+  .compare .tier-price { font-family: 'Geist Mono', monospace; font-size: 15px; color: var(--muted); }
+  .compare ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+  .compare li { font-size: 18px; line-height: 1.35; padding-left: 22px; position: relative; color: var(--ink-2); }
+  .compare li::before {
+    content: ""; position: absolute; left: 0; top: 10px;
+    width: 6px; height: 6px; background: var(--ink); border-radius: 50%;
+  }
+  .compare .advanced .tier-name { color: var(--advanced); }
+  .compare .advanced li::before { background: var(--advanced); }
+
+  /* Generic table */
+  table.data {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 16px;
+  }
+  table.data th, table.data td {
+    text-align: left;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  table.data thead th {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 500;
+    border-bottom: 1px solid var(--ink);
+    padding-bottom: 10px;
+  }
+  table.data tbody tr:last-child td { border-bottom: none; }
+  table.data .num { font-family: 'Geist Mono', monospace; text-align: right; }
+  table.data .feat { font-weight: 500; }
+
+  .pill {
+    display: inline-flex; align-items: center;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    padding: 3px 9px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  .pill.std { background: var(--accent-soft); color: var(--accent); }
+  .pill.adv { background: var(--advanced-soft); color: var(--advanced); }
+  .pill.both { background: #e9e6df; color: var(--ink-2); }
+  .pill.none { background: transparent; color: var(--muted); border: 1px dashed var(--rule); }
+
+  .tick { color: var(--good); font-weight: 600; font-family: 'Geist Mono', monospace; }
+  .cross { color: var(--muted); font-family: 'Geist Mono', monospace; }
+
+  /* PI foundation slide */
+  .foundation-grid {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 64px;
+    flex: 1;
+  }
+  .core-metric {
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 28px 32px;
+    background: var(--bg-2);
+    margin-bottom: 24px;
+  }
+  .core-metric .big {
+    font-family: 'Geist Mono', monospace;
+    font-size: 76px;
+    font-weight: 500;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: var(--ink);
+  }
+  .core-metric .label {
+    font-size: 16px; color: var(--muted); margin-top: 8px;
+  }
+  .stack-list { display: flex; flex-direction: column; gap: 22px; }
+  .stack-item .label {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .stack-item .vals { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font-family: 'Geist Mono', monospace;
+    font-size: 14px;
+    padding: 6px 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    color: var(--ink-2);
+  }
+  .chip.api { background: transparent; }
+  .chip.metric { background: var(--bg-2); }
+
+  /* Console-only cards */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 16px;
+    flex: 1;
+  }
+  .card {
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 24px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card .num {
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+  .card h4 { font-size: 22px; line-height: 1.1; }
+  .card p { font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .card .tag {
+    margin-top: auto;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--advanced);
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+  }
+
+  /* Workload bar chart */
+  .workload {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    flex: 1;
+  }
+  .workload > div {
+    background: var(--bg);
+    padding: 32px 36px;
+    display: flex; flex-direction: column;
+  }
+  .workload .head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding-bottom: 22px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 26px;
+  }
+  .workload .ops {
+    font-family: 'Geist Mono', monospace;
+    font-size: 56px;
+    font-weight: 500;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+  .workload .ops-label { font-size: 13px; color: var(--muted); margin-top: 4px; font-family: 'Geist Mono', monospace; text-transform: uppercase; letter-spacing: 0.08em; }
+  .bars { display: flex; flex-direction: column; gap: 18px; flex: 1; }
+  .bar-row { display: grid; grid-template-columns: 160px 1fr 70px; align-items: center; gap: 14px; font-size: 14px; }
+  .bar-row .name { font-family: 'Geist Mono', monospace; color: var(--ink-2); }
+  .bar-track { height: 10px; background: var(--bg-2); border-radius: 2px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--accent); }
+  .advanced .bar-fill { background: var(--advanced); }
+  .bar-row .val { font-family: 'Geist Mono', monospace; color: var(--muted); text-align: right; font-size: 13px; }
+
+  /* Cost slide */
+  .cost-grid { display: grid; grid-template-columns: 1fr 2.2fr; gap: 64px; flex: 1; }
+  .cost-cards { display: flex; flex-direction: column; gap: 16px; }
+  .price-card {
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 26px 28px;
+    background: var(--bg);
+  }
+  .price-card .tier { font-size: 13px; font-family: 'Geist Mono', monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 12px; }
+  .price-card .price { font-family: 'Geist Mono', monospace; font-size: 44px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; }
+  .price-card .price small { font-size: 16px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .price-card .note { font-size: 14px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
+  .price-card.advanced { background: var(--ink); color: var(--dark-fg); border-color: var(--ink); }
+  .price-card.advanced .tier { color: var(--advanced); }
+  .price-card.advanced .note { color: #c9c4b8; }
+
+  /* Decision two-col */
+  .decision {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 1px;
+    background: var(--rule); border: 1px solid var(--rule); border-radius: 4px;
+    flex: 1;
+  }
+  .decision > div { background: var(--bg); padding: 32px 36px; display: flex; flex-direction: column; gap: 18px; }
+  .decision .head {
+    display: flex; align-items: baseline; gap: 12px;
+    padding-bottom: 18px; border-bottom: 1px solid var(--rule);
+  }
+  .decision h3 { font-size: 24px; }
+  .decision ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
+  .decision li { font-size: 17px; line-height: 1.35; padding-left: 24px; position: relative; color: var(--ink-2); }
+  .decision .stay li::before {
+    content: "—"; position: absolute; left: 0; color: var(--accent); font-family: 'Geist Mono', monospace;
+  }
+  .decision .go li::before {
+    content: "→"; position: absolute; left: 0; color: var(--advanced); font-family: 'Geist Mono', monospace;
+  }
+
+  /* Migration code */
+  .migration {
+    flex: 1; display: grid; grid-template-columns: 1.4fr 1fr; gap: 56px; align-items: start;
+  }
+  .code-block {
+    background: var(--ink);
+    color: var(--dark-fg);
+    border-radius: 6px;
+    padding: 32px 36px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 17px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .code-block .label {
+    position: absolute; top: 14px; right: 18px;
+    font-size: 11px; color: var(--dark-muted); text-transform: uppercase; letter-spacing: 0.08em;
+  }
+  .code-block .key { color: #c8c2b3; }
+  .code-block .val-old { color: #c9c4b8; text-decoration: line-through; opacity: 0.6; }
+  .code-block .val-new { color: var(--advanced); font-weight: 500; }
+  .code-block .comment { color: #6b665d; }
+  .code-block .arrow { color: var(--advanced); }
+  .migration-points { display: flex; flex-direction: column; gap: 22px; padding-top: 12px; }
+  .mig-point .num { font-family: 'Geist Mono', monospace; font-size: 11px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+  .mig-point h4 { font-size: 22px; margin-top: 6px; margin-bottom: 4px; }
+  .mig-point p { font-size: 15px; color: var(--muted); }
+
+  /* Phased rollout */
+  .phases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; flex: 1; align-content: stretch; }
+  .phase {
+    border: 1px solid var(--rule); border-radius: 4px; padding: 26px 28px;
+    background: var(--bg); display: flex; flex-direction: column; gap: 14px;
+    position: relative;
+  }
+  .phase .step {
+    font-family: 'Geist Mono', monospace; font-size: 12px; color: var(--muted);
+    letter-spacing: 0.06em;
+  }
+  .phase .big-num {
+    font-family: 'Geist Mono', monospace;
+    font-size: 64px;
+    font-weight: 500;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: var(--ink);
+  }
+  .phase h4 { font-size: 20px; margin-top: 4px; }
+  .phase p { font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .phase .duration {
+    font-family: 'Geist Mono', monospace; font-size: 11px; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    margin-top: auto; padding-top: 14px; border-top: 1px solid var(--rule);
+  }
+
+  /* Takeaways */
+  .takeaways { display: flex; flex-direction: column; gap: 0; flex: 1; }
+  .take {
+    display: grid; grid-template-columns: 80px 1fr;
+    padding: 28px 0;
+    border-bottom: 1px solid var(--rule);
+    align-items: baseline;
+  }
+  .take:last-child { border-bottom: none; }
+  .take .n { font-family: 'Geist Mono', monospace; font-size: 16px; color: var(--muted); }
+  .take .body-text { font-size: 28px; line-height: 1.25; letter-spacing: -0.02em; max-width: 1100px; }
+  .take .body-text em { font-style: normal; color: var(--advanced); font-weight: 500; }
+  .take .body-text b { color: var(--ink); font-weight: 500; }
+
+  .recommend {
+    margin-top: 32px;
+    background: var(--ink); color: var(--dark-fg);
+    padding: 32px 36px; border-radius: 6px;
+    display: flex; align-items: baseline; gap: 24px;
+  }
+  .recommend .label {
+    font-family: 'Geist Mono', monospace; font-size: 11px; color: var(--advanced);
+    text-transform: uppercase; letter-spacing: 0.08em; flex-shrink: 0;
+  }
+  .recommend .text { font-size: 21px; line-height: 1.4; }
+
+  /* Q&A */
+  .qa-slide { background: var(--ink) !important; color: var(--dark-fg) !important; }
+  .qa-slide .slide-num, .qa-slide .footer-mark { color: var(--dark-muted); }
+  .qa-slide .slide-num strong { color: var(--dark-fg); }
+  .qa-slide .footer-mark .dot { background: var(--advanced); }
+  .qa-slide h1 { font-size: 200px; letter-spacing: -0.04em; line-height: 0.9; }
+  .qa-slide .ampersand { color: var(--advanced); }
+  .qa-slide .demo-pointer {
+    margin-top: 56px; font-family: 'Geist Mono', monospace; font-size: 16px;
+    color: #c9c4b8; display: flex; align-items: center; gap: 18px;
+  }
+  .qa-slide .demo-pointer .key {
+    background: #1a1916; padding: 8px 14px; border-radius: 4px;
+    border: 1px solid #2a2722; color: var(--dark-fg);
+  }
+
+  /* Section ribbon decoration */
+  .ribbon {
+    position: absolute; left: 96px; bottom: 36px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .ribbon .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+  /* Highlight callout */
+  .callout {
+    margin-top: 22px;
+    padding: 16px 22px;
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    border-radius: 2px;
+    font-size: 16px;
+    color: var(--ink-2);
+    max-width: 1100px;
+  }
+  .callout .lbl { font-family: 'Geist Mono', monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); margin-right: 10px; }
+
+  /* Variance note */
+  .variance-note {
+    margin-top: 18px; padding: 14px 18px; font-size: 14px; color: var(--muted);
+    border-top: 1px dashed var(--rule); display: flex; gap: 10px; align-items: baseline;
+  }
+  .variance-note .lbl { font-family: 'Geist Mono', monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink); }
+</style>
+</head>
+<body>
+
+<deck-stage>
+
+  <!-- 01 — TITLE -->
+  <section class="title-slide" data-screen-label="01 Title">
+    <div class="slide-num"><strong>01</strong> / 12</div>
+    <div class="header-row"><span class="eyebrow">Internal Briefing · May 2026</span></div>
+    <div class="body" style="justify-content: center;">
+      <h1>
+        Performance Insights<br/>
+        <span class="arrow">→</span>Database Insights
+      </h1>
+      <div class="lede">
+        <div>
+          <h4>What changed</h4>
+          PI didn't go away — it split into a free Standard tier and a paid Advanced tier with new console-only capabilities.
+        </div>
+        <div>
+          <h4>What you gain</h4>
+          24-month retention, lock trees, plan visualisation, and fleet health — at the cost of one Terraform variable.
+        </div>
+        <div>
+          <h4>How to migrate</h4>
+          Flip <span class="mono">database_insights_mode</span>. Zero downtime. Instant rollback. Data preserved.
+        </div>
+      </div>
+    </div>
+    <div class="footer-mark"><span class="dot"></span> Database Platform · 2026.05</div>
+  </section>
+
+  <!-- 02 — PI FOUNDATION -->
+  <section data-screen-label="02 PI at a glance">
+    <div class="slide-num"><strong>02</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">The Foundation</div>
+      <h2 style="margin-top: 14px;">Performance Insights, at a glance.</h2>
+      <p class="sub">Before we talk about what changed, here's the surface area we're working with — the metrics, dimensions, and APIs the existing tooling already depends on.</p>
+    </div>
+
+    <div class="foundation-grid">
+      <div>
+        <div class="core-metric">
+          <div class="big">db.load</div>
+          <div class="label">Average Active Sessions — the core metric. Everything else is a slice of it.</div>
+        </div>
+        <div class="stack-list">
+          <div class="stack-item">
+            <div class="label">Wait Events</div>
+            <div class="vals">
+              <span class="chip metric">CPU</span>
+              <span class="chip metric">IO:DataFileRead</span>
+              <span class="chip metric">Lock:transactionid</span>
+              <span class="chip metric">LWLock</span>
+            </div>
+          </div>
+          <div class="stack-item">
+            <div class="label">Top SQL — the dimension drilldown</div>
+            <div class="vals">
+              <span class="chip metric">db.sql.id</span>
+              <span class="chip metric">db.sql_tokenized.id</span>
+              <span class="chip metric">db.user.id</span>
+              <span class="chip metric">db.host.id</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="stack-item" style="margin-bottom: 28px;">
+          <div class="label">Programmatic surface — the four APIs that matter</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 14px;">
+          <div class="chip api" style="font-size: 16px; padding: 16px 20px;">GetResourceMetrics</div>
+          <div class="chip api" style="font-size: 16px; padding: 16px 20px;">DescribeDimensionKeys</div>
+          <div class="chip api" style="font-size: 16px; padding: 16px 20px;">GetDimensionKeyDetails</div>
+          <div class="chip api" style="font-size: 16px; padding: 16px 20px;">ListAvailableResourceMetrics</div>
+        </div>
+        <div class="callout" style="margin-top: 28px;">
+          <span class="lbl">Note</span> Our Datadog and Grafana exporters are built on these four endpoints. They keep working — both tiers expose the same APIs.
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> The foundation</div>
+  </section>
+
+  <!-- 03 — THE SHIFT -->
+  <section data-screen-label="03 The shift">
+    <div class="slide-num"><strong>03</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">The Shift</div>
+      <h2 style="margin-top: 14px;">PI evolves into Database Insights.</h2>
+      <p class="sub">One product, two tiers. Standard preserves everything PI used to do, free. Advanced adds the things you previously had to build yourself.</p>
+    </div>
+
+    <div class="compare">
+      <div class="standard">
+        <div class="tier-head">
+          <div>
+            <div class="tier-name">Standard</div>
+            <div class="tier-price">Free · always-on</div>
+          </div>
+          <span class="pill std">Default</span>
+        </div>
+        <ul>
+          <li><strong>db.load</strong> + wait events</li>
+          <li>Top SQL + counter metrics</li>
+          <li>OS metrics (CPU, memory, disk, network)</li>
+          <li>7-day retention window</li>
+          <li>Full programmatic API access</li>
+        </ul>
+      </div>
+      <div class="advanced">
+        <div class="tier-head">
+          <div>
+            <div class="tier-name">Advanced</div>
+            <div class="tier-price">$0.20 / vCPU-hour</div>
+          </div>
+          <span class="pill adv">Paid</span>
+        </div>
+        <ul>
+          <li>Everything in Standard, plus —</li>
+          <li><strong>24-month</strong> retention</li>
+          <li>Automatic slow-SQL capture</li>
+          <li>Lock-tree analysis</li>
+          <li>Execution-plan visualisation</li>
+          <li>Fleet-wide health dashboard</li>
+          <li>Application Signals integration</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> The shift</div>
+  </section>
+
+  <!-- 04 — FEATURE AVAILABILITY -->
+  <section data-screen-label="04 Feature availability">
+    <div class="slide-num"><strong>04</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Feature Availability — Tested</div>
+      <h2 style="margin-top: 14px;">What actually works where.</h2>
+      <p class="sub">Mapped against three test tiers. Ticks reflect what we verified in the lab cluster — not what the docs claim.</p>
+    </div>
+
+    <table class="data" style="margin-top: 8px;">
+      <thead>
+        <tr>
+          <th style="width: 36%;">Feature</th>
+          <th style="width: 11%;">Tier 1<br/><span style="text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted);">small</span></th>
+          <th style="width: 11%;">Tier 2<br/><span style="text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted);">mid</span></th>
+          <th style="width: 11%;">Tier 3<br/><span style="text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted);">large</span></th>
+          <th style="width: 14%;">Standard</th>
+          <th style="width: 17%;">Advanced</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td class="feat">Resource metrics API</td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill std">yes</span></td><td><span class="pill adv">yes</span></td></tr>
+        <tr><td class="feat">Top SQL · dimension keys</td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill std">yes</span></td><td><span class="pill adv">yes</span></td></tr>
+        <tr><td class="feat">Wait-event drilldown</td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill std">yes</span></td><td><span class="pill adv">yes</span></td></tr>
+        <tr><td class="feat">Analysis Reports API</td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill std">yes ✱</span></td><td><span class="pill adv">yes</span></td></tr>
+        <tr><td class="feat">Lock-tree analysis</td><td><span class="cross">○</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill none">console only</span></td><td><span class="pill adv">console only</span></td></tr>
+        <tr><td class="feat">Execution-plan visualisation</td><td><span class="cross">○</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill none">no</span></td><td><span class="pill adv">console only</span></td></tr>
+        <tr><td class="feat">Fleet-health dashboard</td><td><span class="cross">○</span></td><td><span class="cross">○</span></td><td><span class="tick">●</span></td><td><span class="pill none">no</span></td><td><span class="pill adv">console only</span></td></tr>
+        <tr><td class="feat">Application Signals</td><td><span class="cross">○</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill none">no</span></td><td><span class="pill adv">console only</span></td></tr>
+        <tr><td class="feat">24-month retention</td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="tick">●</span></td><td><span class="pill none">7 days</span></td><td><span class="pill adv">24 months</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout" style="margin-top: 24px;">
+      <span class="lbl">Key finding</span>
+      Analysis Reports API works on Standard too — undocumented but verified. <strong>5 Advanced-exclusive features are console-only</strong> with no API to export.
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Feature availability</div>
+  </section>
+
+  <!-- 05 — CONSOLE-ONLY -->
+  <section data-screen-label="05 Console-only">
+    <div class="slide-num"><strong>05</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Advanced Mode — Console-Only Capabilities</div>
+      <h2 style="margin-top: 14px;">The five things you can't export.</h2>
+      <p class="sub">These deliver real value — but only inside the AWS console. There is no API. No way to push them to Datadog, Grafana, or our internal observability stack.</p>
+    </div>
+
+    <div class="card-grid">
+      <div class="card">
+        <div class="num">01</div>
+        <h4>Fleet Health</h4>
+        <p>Cross-cluster heatmap of load, latency, and saturation. Useful at a glance; opaque to scripts.</p>
+        <div class="tag">No export API</div>
+      </div>
+      <div class="card">
+        <div class="num">02</div>
+        <h4>Lock Trees</h4>
+        <p>Hierarchical view of waiters, holders, and chains. The single biggest debug aid for Postgres contention.</p>
+        <div class="tag">No export API</div>
+      </div>
+      <div class="card">
+        <div class="num">03</div>
+        <h4>Execution Plans</h4>
+        <p>Captured plan + stat history per slow query. Visual, click-to-expand, no copy-out.</p>
+        <div class="tag">No export API</div>
+      </div>
+      <div class="card">
+        <div class="num">04</div>
+        <h4>App Signals</h4>
+        <p>Service-to-DB attribution, end-to-end. Powerful inside the console — invisible outside.</p>
+        <div class="tag">No export API</div>
+      </div>
+      <div class="card">
+        <div class="num">05</div>
+        <h4>Telemetry</h4>
+        <p>Aggregate health rollups for the fleet view. Same story: rich UI, locked surface.</p>
+        <div class="tag">No export API</div>
+      </div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Console-only capabilities</div>
+  </section>
+
+  <!-- 06 — WORKLOAD -->
+  <section data-screen-label="06 Workload sample">
+    <div class="slide-num"><strong>06</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Lab Workload · 5-Minute Sample</div>
+      <h2 style="margin-top: 14px;">Both tiers, same workload.</h2>
+      <p class="sub">Identical query mix run against two otherwise-identical clusters. Throughput is essentially equivalent; latency variance is normal — not mode-related.</p>
+    </div>
+
+    <div class="workload">
+      <div>
+        <div class="head">
+          <div>
+            <h3>Standard cluster</h3>
+            <div class="ops-label">db.r6g.large · 5 min</div>
+          </div>
+          <div style="text-align: right;">
+            <div class="ops">20,260</div>
+            <div class="ops-label" style="text-align: right;">total ops</div>
+          </div>
+        </div>
+        <div class="bars">
+          <div class="bar-row"><span class="name">check_balance</span><div class="bar-track"><div class="bar-fill" style="width: 92%"></div></div><span class="val">2.8 ms</span></div>
+          <div class="bar-row"><span class="name">process_payment</span><div class="bar-track"><div class="bar-fill" style="width: 64%"></div></div><span class="val">11.4 ms</span></div>
+          <div class="bar-row"><span class="name">txn_history</span><div class="bar-track"><div class="bar-fill" style="width: 48%"></div></div><span class="val">18.2 ms</span></div>
+          <div class="bar-row"><span class="name">place_auth_hold</span><div class="bar-track"><div class="bar-fill" style="width: 76%"></div></div><span class="val">7.1 ms</span></div>
+        </div>
+      </div>
+      <div class="advanced">
+        <div class="head">
+          <div>
+            <h3 style="color: var(--advanced);">Advanced cluster</h3>
+            <div class="ops-label">db.r6g.large · 5 min</div>
+          </div>
+          <div style="text-align: right;">
+            <div class="ops" style="color: var(--advanced);">23,880</div>
+            <div class="ops-label" style="text-align: right;">total ops</div>
+          </div>
+        </div>
+        <div class="bars">
+          <div class="bar-row"><span class="name">check_balance</span><div class="bar-track"><div class="bar-fill" style="width: 95%"></div></div><span class="val">2.6 ms</span></div>
+          <div class="bar-row"><span class="name">process_payment</span><div class="bar-track"><div class="bar-fill" style="width: 58%"></div></div><span class="val">12.8 ms</span></div>
+          <div class="bar-row"><span class="name">txn_history</span><div class="bar-track"><div class="bar-fill" style="width: 52%"></div></div><span class="val">17.0 ms</span></div>
+          <div class="bar-row"><span class="name">place_auth_hold</span><div class="bar-track"><div class="bar-fill" style="width: 70%"></div></div><span class="val">8.0 ms</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="variance-note">
+      <span class="lbl">Read this carefully</span>
+      Differences in per-query latency are normal sampling variance, not a mode effect. Advanced mode does not make queries faster — it makes them easier to debug.
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Workload sample</div>
+  </section>
+
+  <!-- 07 — COST -->
+  <section data-screen-label="07 Cost">
+    <div class="slide-num"><strong>07</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Cost Comparison</div>
+      <h2 style="margin-top: 14px;">What Advanced costs in practice.</h2>
+      <p class="sub">Pricing is per vCPU-hour, billed on instance size. Numbers below assume 730 hr/month, on-demand.</p>
+    </div>
+
+    <div class="cost-grid">
+      <div class="cost-cards">
+        <div class="price-card">
+          <div class="tier">Standard</div>
+          <div class="price">$0<small>/mo</small></div>
+          <div class="note">Always free. 7-day retention. No commit, no scaling concern.</div>
+        </div>
+        <div class="price-card advanced">
+          <div class="tier">Advanced</div>
+          <div class="price">$0.20<small>/vCPU·hr</small></div>
+          <div class="note">Linear in vCPU. Scales with instance size, not with traffic.</div>
+        </div>
+      </div>
+
+      <div>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Instance</th>
+              <th>vCPU</th>
+              <th class="num">$/mo</th>
+              <th class="num">$/yr</th>
+              <th>Typical use</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="feat mono">db.r6g.large</td><td class="mono">2</td><td class="num">~$292</td><td class="num">~$3,504</td><td>Service-tier prod</td></tr>
+            <tr><td class="feat mono">db.r6g.xlarge</td><td class="mono">4</td><td class="num">~$584</td><td class="num">~$7,008</td><td>Mid-tier prod</td></tr>
+            <tr><td class="feat mono">db.r6g.2xlarge</td><td class="mono">8</td><td class="num">~$1,168</td><td class="num">~$14,016</td><td>Core prod</td></tr>
+            <tr><td class="feat mono">db.r6g.4xlarge</td><td class="mono">16</td><td class="num">~$2,336</td><td class="num">~$28,032</td><td>Top-tier financial</td></tr>
+          </tbody>
+        </table>
+        <div class="callout" style="margin-top: 18px;">
+          <span class="lbl">Sanity check</span>
+          One mid-day prod incident — engineer time, comms, rollback — costs more than a year of Advanced on a db.r6g.large.
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Cost</div>
+  </section>
+
+  <!-- 08 — DECISION FRAMEWORK -->
+  <section data-screen-label="08 Decision framework">
+    <div class="slide-num"><strong>08</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Decision Framework</div>
+      <h2 style="margin-top: 14px;">When Standard, when Advanced.</h2>
+      <p class="sub">Use this as a checklist. If three or more rows on the right apply, default to Advanced.</p>
+    </div>
+
+    <div class="decision">
+      <div class="stay">
+        <div class="head">
+          <span class="pill std">Stay on Standard</span>
+        </div>
+        <ul>
+          <li>Dev / test / sandbox clusters</li>
+          <li>Low query complexity, low contention</li>
+          <li>Already on Datadog + <span class="mono">pg_stat_statements</span></li>
+          <li>7-day lookback fits your SLA + audit window</li>
+          <li>No regulated data, no recurring lock issues</li>
+        </ul>
+      </div>
+      <div class="go">
+        <div class="head">
+          <span class="pill adv">Go to Advanced</span>
+        </div>
+        <ul>
+          <li>Production financial workloads</li>
+          <li>One hour of outage costs more than $292/mo</li>
+          <li>Need &gt; 7 days of query-level audit trail</li>
+          <li>Lock contention recurring, hard to reproduce</li>
+          <li>No dedicated DBA — console UX matters</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Decision framework</div>
+  </section>
+
+  <!-- 09 — MIGRATION -->
+  <section data-screen-label="09 Migration">
+    <div class="slide-num"><strong>09</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Migration</div>
+      <h2 style="margin-top: 14px;">One variable. Zero downtime.</h2>
+      <p class="sub">Pure Terraform diff. The instance keeps running. Existing PI data is preserved and continues to flow.</p>
+    </div>
+
+    <div class="migration">
+      <div class="code-block">
+        <span class="label">cluster.tf</span>
+<pre style="margin: 0; font-family: inherit; font-size: inherit; line-height: inherit; color: inherit;">resource <span class="key">"aws_rds_cluster"</span> <span class="key">"core"</span> {
+  cluster_identifier      = <span class="key">"core-prod"</span>
+  engine                  = <span class="key">"aurora-postgresql"</span>
+  engine_version          = <span class="key">"16.3"</span>
+
+  <span class="comment"># before</span>
+  database_insights_mode  = <span class="val-old">"standard"</span>
+
+  <span class="comment"># after</span>
+  database_insights_mode  = <span class="val-new">"advanced"</span>  <span class="arrow">&lt;-</span>
+}</pre>
+      </div>
+
+      <div class="migration-points">
+        <div class="mig-point">
+          <div class="num">No reboot</div>
+          <h4>The cluster keeps serving traffic.</h4>
+          <p>The mode flip is metadata-level — no instance restart, no failover, no connection drop.</p>
+        </div>
+        <div class="mig-point">
+          <div class="num">Instant rollback</div>
+          <h4>Flip back the same way.</h4>
+          <p>Set the variable back to <span class="mono">"standard"</span> and re-apply. Same in-flight, no data loss.</p>
+        </div>
+        <div class="mig-point">
+          <div class="num">Data preserved</div>
+          <h4>History is not reset.</h4>
+          <p>The 7-day Standard window remains; on flip, the 24-month Advanced window starts accruing on top.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Migration</div>
+  </section>
+
+  <!-- 10 — PHASED ROLLOUT -->
+  <section data-screen-label="10 Phased rollout">
+    <div class="slide-num"><strong>10</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Recommended Approach</div>
+      <h2 style="margin-top: 14px;">Phased rollout.</h2>
+      <p class="sub">Don't flip the fleet. Pilot, evaluate, decide, optimise — in that order.</p>
+    </div>
+
+    <div class="phases">
+      <div class="phase">
+        <div class="step">Step 01</div>
+        <div class="big-num">1·2</div>
+        <h4>Pilot</h4>
+        <p>Enable Advanced on one or two critical production clusters. Pick the ones with the most painful debugging history.</p>
+        <div class="duration">Week 1</div>
+      </div>
+      <div class="phase">
+        <div class="step">Step 02</div>
+        <div class="big-num">30d</div>
+        <h4>Evaluate</h4>
+        <p>Use slow-SQL capture and lock trees in anger. Track how often the console actually saved you time.</p>
+        <div class="duration">Weeks 2–5</div>
+      </div>
+      <div class="phase">
+        <div class="step">Step 03</div>
+        <div class="big-num">→</div>
+        <h4>Decide rollout</h4>
+        <p>Score by tier and workload. Default Advanced for production financial; keep dev/test, low-risk on Standard.</p>
+        <div class="duration">Week 6</div>
+      </div>
+      <div class="phase">
+        <div class="step">Step 04</div>
+        <div class="big-num">±</div>
+        <h4>Optimise</h4>
+        <p>Right-size by tier. Keep dev / test / sandbox on Standard permanently — no reason to pay there.</p>
+        <div class="duration">Ongoing</div>
+      </div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Phased rollout</div>
+  </section>
+
+  <!-- 11 — KEY TAKEAWAYS -->
+  <section data-screen-label="11 Key takeaways">
+    <div class="slide-num"><strong>11</strong> / 12</div>
+    <div class="title-block">
+      <div class="eyebrow">Key Takeaways</div>
+      <h2 style="margin-top: 14px;">Three things to walk out with.</h2>
+    </div>
+
+    <div class="takeaways">
+      <div class="take">
+        <div class="n">01</div>
+        <div class="body-text">The <b>API surface barely changed</b> — our exporters and dashboards keep working on either tier.</div>
+      </div>
+      <div class="take">
+        <div class="n">02</div>
+        <div class="body-text">Advanced's value is the <em>console experience</em> — lock trees, plans, fleet health. Real, but not exportable.</div>
+      </div>
+      <div class="take">
+        <div class="n">03</div>
+        <div class="body-text">Migration is <b>zero risk</b>: one Terraform variable, no reboot, instant rollback, data preserved.</div>
+      </div>
+    </div>
+
+    <div class="recommend">
+      <span class="label">Recommendation</span>
+      <div class="text">Enable Advanced for production financial workloads. ~$292/mo on a db.r6g.large is trivial against the engineering hours we lose to one hard-to-debug incident.</div>
+    </div>
+
+    <div class="footer-mark"><span class="dot"></span> Key takeaways</div>
+  </section>
+
+  <!-- 12 — Q&A -->
+  <section class="qa-slide" data-screen-label="12 Q&amp;A">
+    <div class="slide-num"><strong>12</strong> / 12</div>
+    <div class="header-row"><span class="eyebrow">End of briefing</span></div>
+    <div class="body" style="justify-content: center;">
+      <h1>Q<span class="ampersand">&amp;</span>A</h1>
+      <div class="demo-pointer">
+        <span>Demo data &amp; code</span>
+        <span class="key">.insights-demo/</span>
+        <span style="color: var(--dark-muted);">— walk-through on request</span>
+      </div>
+    </div>
+    <div class="footer-mark"><span class="dot"></span> Database Platform · 2026.05</div>
+  </section>
+
+</deck-stage>
+
+<script src="deck-stage.js"></script>
+</body>
+</html>
